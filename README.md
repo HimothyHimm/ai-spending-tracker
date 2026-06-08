@@ -1,93 +1,128 @@
-# AI Spending & Savings Tracker
+# AI Help Desk Assistant
 
-A personal finance assistant that turns a bank or credit-card CSV into a
-categorized, explained view of your money. Upload a statement and it
-auto-categorizes every transaction with AI (with a keyword-rule fallback),
-stores it locally, and shows your spending by category, monthly trends, budgets,
-a savings goal, smart insights, and a chat assistant that answers questions about
-your spending — and learns from your corrections over time.
+An enterprise IT support assistant that answers common help desk questions,
+troubleshoots issues conversationally, categorizes incidents, and retrieves
+answers from a knowledge base using semantic (vector) search. Built around the
+Microsoft enterprise stack — the same systems an IT operations role actually
+runs: Microsoft 365, Intune, Entra ID, VPN, and endpoint support.
 
-Built on the Microsoft / Azure stack, designed to be used every day. Shares its
-architecture with my AI Help Desk Assistant — the same patterns (LLM-assisted
-classification with a rule fallback, a clean layered design, graceful
-degradation) applied to a completely different domain.
+> Built by an IT professional with enterprise help desk experience, as a
+> hands-on demonstration of cloud + AI operations skills.
 
-## Features
+---
 
-- **CSV import** tolerant of common bank formats (single signed amount column, or separate debit/credit columns; multiple date formats auto-detected)
-- **AI categorization** via Azure OpenAI, batched for speed, with a deterministic **keyword-rule fallback** so it works offline
-- **Learns your corrections** — fix a category once and it remembers that merchant next time
-- **Persistent local storage** (SQLite); re-importing an overlapping statement **de-dupes** instead of double-counting
-- **Dashboard** — income, spending, net saved; spending-by-category chart; month-over-month trend
-- **Budgets** per category with over-budget highlighting
-- **Savings goal** tracking
-- **Insights** — biggest category, recurring-charge detection, month-over-month changes
-- **Chat assistant** grounded in your own transactions ("How much did I spend on dining? Where can I cut back?")
-- **Private** — everything is stored in a local file on your machine
+## Skills demonstrated
 
-## Tech
+**Cloud & AI (Azure)**
+- **Azure OpenAI** — chat completions (`gpt-4.1-mini`) for multi-turn troubleshooting, and embeddings (`text-embedding-3-small`) for semantic retrieval
+- **Azure AI Search** — a vector index (HNSW, cosine similarity) used as the retrieval layer of a **RAG** pipeline
+- **Resource provisioning & cost management** — resources deployed on free/credit tiers with budget alerts and spending guardrails
+- **Secrets management** — all credentials kept in a git-ignored `.env`, never committed
 
-Python · FastAPI · SQLite · Azure OpenAI · Chart.js
+**Software engineering**
+- **Python** with a clean, modular architecture (separate layers for AI, knowledge base, incidents, and integrations)
+- **Graceful degradation** — every external dependency (AI, embeddings, search) falls back safely when unavailable, so the app never hard-crashes
+- **Automated tests** with `pytest`, written to run offline (no keys/network) so they stay reliable in CI
+- **Git/GitHub** — incremental, well-described commit history
 
-## Setup
+**IT domain knowledge**
+- Incident categorization and priority assignment modeled on real service-desk workflows
+- Knowledge base scenarios drawn from real M365 / Intune / identity / VPN / endpoint support
 
-Requires Python 3.10+. An Azure OpenAI resource (a chat deployment) enables AI
-categorization and chat; without it, the app falls back to keyword rules and
-still runs.
+---
 
-**Windows (one step):** double-click `run.bat` — it creates the virtual
-environment, installs dependencies on first run, and launches the app.
+## What it does
 
-**Manual:**
+| Capability | How it works |
+|---|---|
+| **Conversational troubleshooting** | Multi-turn chat via Azure OpenAI; conversation history is maintained so follow-up questions keep context |
+| **Semantic knowledge base (RAG)** | A user question is embedded and matched against an Azure AI Search vector index — so "I can't get into my account" finds the password-reset FAQ even with no shared keywords |
+| **Incident categorization** | Each request is sorted into a category and priority (rules-based, instant, no API needed) |
+| **Offline fallback** | Without cloud credentials, the app still categorizes requests and runs keyword-based FAQ search |
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate            # Windows  (source .venv/bin/activate on macOS/Linux)
-pip install -r requirements.txt
-copy .env.example .env            # then fill in your Azure values (optional)
-python webapp.py
-```
-
-Open <http://127.0.0.1:8000>. Upload the included `sample_transactions.csv` to
-see it working immediately.
-
-## CSV format
-
-The importer looks for a **date**, a **description**, and an **amount**. Amount
-can be a single signed column (negative = money out, positive = money in) or
-separate **debit/credit** columns. Most bank exports work as-is.
-
-## How categorization works
-
-For each transaction: your **learned corrections win first**; otherwise the
-**LLM** classifies it by meaning — which shines on messy merchant strings like
-`SQ *BLUE BOTTLE 8837` — and if the AI is unavailable, **keyword rules** take
-over. Smart when online, never broken when offline.
+---
 
 ## Architecture
 
 ```
-config/                 # settings (reads .env)
-finance/
-  core/llm_client.py    # Azure OpenAI: categorization + chat
-  transactions/
-    models.py           # Transaction + Category
-    importer.py         # bank CSV -> transactions
-    categorizer.py      # LLM-first categorization + keyword fallback
-    store.py            # SQLite: transactions, budgets, settings, learned corrections
-  analysis/summary.py   # spending/saving analytics
-webapp.py               # FastAPI app + dashboard UI
+config/                 # central settings; reads secrets from .env
+helpdesk/
+  core/                 # LLM client (Azure OpenAI chat)
+  knowledge/            # knowledge base, embedder, Azure AI Search vector store
+    data/faq.json       # the FAQ source data
+  incidents/            # incident categorization + priority
+  integrations/         # ServiceNow client (planned)
+  interface/            # command-line interface
+tests/                  # offline-safe pytest suite
+index_faqs.py           # one-time script: embeds FAQs and loads the search index
+main.py                 # entry point
 ```
 
-## Privacy
+The retrieval layer is decoupled: the knowledge base exposes a single
+`search(query)` method, so the matching strategy (keyword → vector) was upgraded
+without changing any calling code.
 
-All transactions live in a local SQLite file (`data/finance.db`, git-ignored).
-The only data leaving your machine is the transaction descriptions sent to Azure
-OpenAI for categorization and chat — and only if you configure it.
+---
+
+## Setup
+
+Requires Python 3.10+, an Azure OpenAI resource (chat + embedding deployments),
+and an Azure AI Search service.
+
+```bash
+# 1. Create and activate a virtual environment
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # macOS/Linux
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Configure credentials
+copy .env.example .env          # then fill in your Azure values
+# (cp on macOS/Linux)
+
+# 4. Load the FAQ data into the search index (one time)
+python index_faqs.py
+
+# 5. Run
+python main.py                  # try: "I can't get into my account"
+pytest                          # run the test suite
+```
+
+All required `.env` values are documented in `.env.example`.
+
+---
 
 ## Roadmap
 
-- [ ] Microsoft Entra ID sign-in for multi-user use
-- [ ] Recurring-bill reminders and alerts
-- [ ] Export monthly reports (PDF/CSV)
-- [ ] Direct bank import (Plaid) instead of manual CSV
+**Done**
+- [x] Conversational chat interface
+- [x] Knowledge base lookup
+- [x] Incident categorization + priority assignment
+- [x] Live AI troubleshooting on Azure OpenAI (multi-turn)
+- [x] Vector database / semantic search (RAG) on Azure AI Search
+
+**Planned**
+- [ ] Entra ID authentication (Microsoft identity sign-in via MSAL)
+- [ ] LLM-assisted incident categorization
+- [ ] ServiceNow integration (ticket creation via a developer instance)
+- [ ] Web API (FastAPI) and a simple web UI
+
+---
+
+## Future ideas
+
+- **Personal finance tracker variant** — the same architecture (LLM +
+  categorizer + data store) could power a "sort my spending / track my bills"
+  app by swapping IT incidents for transactions. A natural second portfolio
+  project that would reuse most of what's here.
+
+---
+
+## Notes
+
+- This is a portfolio/learning project. It uses a ServiceNow **developer
+  instance** (not any production system) and simulated M365/Intune scenarios —
+  no real company tenant or data is connected.
+- Secrets live only in a local, git-ignored `.env`.
